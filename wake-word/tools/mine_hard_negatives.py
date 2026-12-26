@@ -20,6 +20,7 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--confirmed-negative-sources', action='store_true')
     parser.add_argument('--max-hard-per-source', type=int, default=240)
+    parser.add_argument('--source-dir', type=Path, default=ROOT / 'dataset/background_test2')
     args = parser.parse_args()
     if not args.confirmed_negative_sources:
         parser.error('Use only a corpus already labeled as not containing the wakeword.')
@@ -31,7 +32,7 @@ def main():
     interpreter.allocate_tensors()
     report_path = args.teacher.parent / 'results.json'
     teacher_report = json.loads(report_path.read_text(encoding='utf-8'))
-    if 'thayza' not in teacher_report.get('test_only_speakers', []):
+    if 'thayza' not in teacher_report.get('test_only_speakers', []) + teacher_report.get('excluded_speakers', []):
         raise RuntimeError('Mining teacher must honor Thayza as test-only.')
     teacher_manifest = json.loads((args.teacher.parent / 'data_manifest.json').read_text(encoding='utf-8'))
     if any(normalize_speaker(r['speaker']) == 'thayza' or normalize_speaker(r['group'].split(':', 1)[0]) == 'thayza'
@@ -51,7 +52,7 @@ def main():
                         'group': f'mined:{source["id"]}:{split}',
                         'teacher_score': score, 'wav_sha256': digest})
 
-    for source_path in sorted((ROOT / 'dataset/background_test2').iterdir()):
+    for source_path in sorted(args.source_dir.resolve().iterdir()):
         if source_path.suffix.lower() not in ('.wav', '.mp3', '.ogg'):
             continue
         audio = load_audio(source_path)

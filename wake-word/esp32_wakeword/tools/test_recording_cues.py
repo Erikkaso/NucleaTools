@@ -45,6 +45,6 @@ def test_capture_is_drained_and_start_cue_is_excluded_from_recording():
     app = (ROOT / "main" / "app_main.cc").read_text()
     assert "upload_worker.StartCue(RecordingCue::kOn)" in app
     assert "upload_worker.PollCue" in app
-    assert app.index("capture.ReadPcm16") < app.index("if (upload_worker.Busy() && !upload_worker.Interruptible()) continue;")
+    assert app.index("capture.ReadPcm16") < app.index("if (upload_worker.Busy()) {")
     assert "capture.LastTimestampMs() < recording_start_at" in app
     assert "recorder.Start(chunk, 0" in app

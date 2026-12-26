@@ -81,12 +81,12 @@ menu "Nuclea device audio"
     config NUCLEA_SILENCE_MS
         int "Activity extension after last loud audio (ms)"
         range 500 10000
-        default 1500
+        default 900
 
     config NUCLEA_MIN_RECORDING_MS
         int "Base recording duration including pre-roll (ms)"
         range 1000 12000
-        default 3000
+        default 2000
 
     config NUCLEA_MAX_RECORDING_MS
         int "Maximum recording duration (ms)"
@@ -145,9 +145,23 @@ menu "Nuclea robot display"
         default 1
 
     config NUCLEA_PIEZO_PULLDOWN
-        bool "Enable internal pull-down (no external 1 Mohm resistor)"
+        bool "Enable internal pull-down on the piezo pin"
         depends on NUCLEA_PIEZO_ENABLED
-        default n
+        default y
+        help
+            A floating high-impedance pin picks up the I2S clocks as noise.
+            The pull-down removes it; the ADC still reads the weaker knock.
+
+    config NUCLEA_PIEZO_THRESHOLD
+        int "Knock amplitude threshold (ADC counts, peak-to-peak)"
+        depends on NUCLEA_PIEZO_ENABLED
+        range 5 2000
+        default 170
+        help
+            The ADC (12 bit, 0-4095) measures the piezo through the 220k
+            series resistor and 1 Mohm. A resting pin reads a few counts of
+            noise; a knock reads much more. Lower = more sensitive. The
+            monitor prints the maximum amplitude each second for tuning.
 
     config NUCLEA_PIEZO_KNOCK_MODE
         bool "Trigger on a knock pattern instead of continuous shaking"

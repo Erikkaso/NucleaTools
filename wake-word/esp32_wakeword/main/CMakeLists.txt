@@ -12,9 +12,13 @@ idf_component_register(
         "../tools/speaker_stream_tests.cc"
         "gif_animation.cc"
         "robot_display.cc"
+        "piezo_sensor.cc"
+        "../tools/piezo_tests.cc"
+        "../tools/speaker_dsp_tests.cc"
         "../tools/visual_state_tests.cc"
         "../tools/portal_button_tests.cc"
         "../tools/recording_window_tests.cc"
+        "../tools/recording_activity_tests.cc"
         "detection_gate.cc"
         "mfcc.cc"
         "status_led.cc"
@@ -44,6 +48,8 @@ idf_component_register(
         esp-tflite-micro
     PRIV_REQUIRES 
         esp_driver_gpio 
+        esp_driver_pcnt
+        esp_adc
         esp_driver_i2s
 )
 

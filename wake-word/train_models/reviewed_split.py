@@ -8,6 +8,17 @@ import random
 from multispeaker_data import metadata_by_name
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def relocate(path: Path) -> Path:
+    """Map a path recorded under another checkout of wake-word onto this one."""
+    if path.exists():
+        return path
+    tail = path.as_posix().split('/wake-word/', 1)
+    return ROOT / tail[1] if len(tail) == 2 and (ROOT / tail[1]).exists() else path
+
+
 def enrich_capture_times(examples: list[dict]) -> None:
     manifests = {}
     for example in examples:
@@ -16,7 +27,7 @@ def enrich_capture_times(examples: list[dict]) -> None:
         row = example['metadata'].copy()
         source = Path(str(row.get('source_file') or '').replace('\\', '/'))
         if 'sessao_' in source.as_posix() and source.suffix.lower() == '.wav':
-            manifest_path = source.parent.parent / 'manifest.csv'
+            manifest_path = relocate(source.parent.parent / 'manifest.csv')
             if manifest_path not in manifests:
                 manifests[manifest_path] = metadata_by_name(manifest_path)
             capture = manifests[manifest_path].get(source.name, {})

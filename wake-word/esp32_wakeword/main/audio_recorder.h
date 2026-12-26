@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "esp_err.h"
+#include "recording_activity.h"
 
 enum class RecordingResult {
     kContinue,
@@ -16,7 +17,8 @@ class AudioRecorder {
 public:
     ~AudioRecorder();
     esp_err_t Init();
-    esp_err_t Start(const int16_t* pre_roll, size_t pre_roll_samples, int64_t now_ms);
+    esp_err_t Start(const int16_t* pre_roll, size_t pre_roll_samples, int64_t now_ms,
+                    float wake_dbfs = -120, float noise_dbfs = -120);
     RecordingResult Append(const int16_t* samples, size_t count, float rms_dbfs, int64_t now_ms);
     void Reset();
 
@@ -31,4 +33,5 @@ private:
     size_t sample_count_ = 0;
     size_t last_activity_sample_ = 0;
     bool recording_ = false;
+    RecordingActivity activity_;
 };

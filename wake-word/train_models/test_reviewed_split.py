@@ -4,10 +4,18 @@ import tempfile
 import unittest
 
 from multispeaker_data import speaker_examples
-from reviewed_split import enrich_capture_times, eric_split_plan
+from reviewed_split import ROOT, enrich_capture_times, eric_split_plan, relocate
 
 
 class ReviewedSplitTests(unittest.TestCase):
+    def test_relocate_maps_a_moved_checkout_onto_this_one(self):
+        existing = ROOT / 'train_models' / 'reviewed_split.py'
+        moved = Path('/old/place/NucleaInterface/wake-word/train_models/reviewed_split.py')
+        self.assertEqual(relocate(moved), existing)
+        self.assertEqual(relocate(existing), existing)
+        missing = Path('/old/place/wake-word/no/such/file.csv')
+        self.assertEqual(relocate(missing), missing)
+
     def test_clean_only_does_not_restore_removed_parents_or_old_augmentations(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / 'wakeword_raisa'

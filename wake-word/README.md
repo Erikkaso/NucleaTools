@@ -610,8 +610,8 @@ em 3.3 V. Monte com a alimentacao desligada. O alto-falante atual e de
 **4 ohms e 5 W**. O MAX98357A entrega no maximo cerca de 3,2 W em 4 ohms com
 5 V; um alto-falante de 5 W suporta essa potencia com folga, mas nao fica mais
 alto por isso. O teste musical confirmou brownout com a alimentacao anterior
-do PC; use uma alimentacao 5 V adequada ao conjunto (2 A ou mais) e um
-capacitor eletrolitico de 470 a 1000 uF entre VIN e GND, perto do modulo.
+do PC; use uma alimentacao 5 V adequada ao conjunto (2 A ou mais), ligada
+direto ao VIN do amplificador, sem capacitor extra.
 
 GAIN conectado diretamente ao GND aumenta o ganho de 9 para 12 dB sem mudar
 o firmware. Para 15 dB, use resistor de 100 kohms entre GAIN e GND. Conectar
@@ -800,7 +800,7 @@ Troque `COM9` pela porta da placa. O firmware aguarda a conexao Wi-Fi e entao
 inicia o detector. Uma deteccao gera `Wakeword detectada`, toca o `onsfx` local
 e abre a gravacao PCM16 mono a 16 kHz depois do efeito e de uma margem de 150 ms.
 Aguarde o som inicial acabar antes de falar o comando. Por padrao, ela
-grava no minimo 3 segundos. A extensao usa um limiar adaptativo congelado a
+grava no minimo 2 segundos. A extensao usa um limiar adaptativo congelado a
 cada deteccao: o maior entre **RMS da janela da wakeword - 10 dB** e
 **ruido ambiente + 8 dB**, limitado entre -65 e 0 dBFS. O ambiente e estimado
 pelo percentil 20 dos ultimos 100 blocos de repouso (cerca de 2 s), com
@@ -809,9 +809,9 @@ gravacao e cooldown nao alimentam essa estimativa.
 Exige 100 ms continuos acima do limiar para confirmar atividade; picos
 isolados nao renovam a gravacao. Depois de confirmar, ha histerese de 3 dB:
 cair abaixo desse segundo limiar encerra a atividade e exige nova confirmacao.
-Atividade confirmada renova uma margem de 1,5 segundo, sem ultrapassar 12 s. Por exemplo,
+Atividade confirmada renova uma margem de 0,9 segundo, sem ultrapassar 12 s. Por exemplo,
 atividade ate 4,5 s leva o termino para 6 s; sem atividade perto do fim, o WAV
-termina em 3 s. Ruido/TV suficientemente altos ainda podem prorrogar: isto e
+termina em 2 s. Ruido/TV suficientemente altos ainda podem prorrogar: isto e
 um filtro de energia, nao um classificador de fala. Os parametros sao iniciais
 e precisam ser conferidos no ambiente real, sobretudo com pouco contraste
 entre a voz e o ruido. Isso nao altera o modelo/limiar da wakeword.
@@ -822,7 +822,7 @@ Com os efeitos habilitados, os tempos comecam depois do som inicial; sem efeitos
 o firmware preserva os 400 ms de pre-roll anteriores a deteccao. Sao contados pelas amostras,
 nao pelo atraso de processamento. O ultimo bloco e limitado para nao ultrapassar
 a duracao calculada. Em `Nuclea device audio`, os parametros sao
-`NUCLEA_MIN_RECORDING_MS=3000`, `NUCLEA_SILENCE_MS=1500` e
+`NUCLEA_MIN_RECORDING_MS=2000`, `NUCLEA_SILENCE_MS=900` e
 `NUCLEA_MAX_RECORDING_MS=12000`; o maximo permitido e 12 segundos.
 
 Configure no portal a URL base do Voice Gateway ou execute a NucleaInterface

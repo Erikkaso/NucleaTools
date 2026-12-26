@@ -45,4 +45,21 @@ static_assert(!IsLcdPin(kSpeakerBclk) && !IsLcdPin(kSpeakerWs) && !IsLcdPin(kSpe
 #endif
 #endif
 #endif
+#ifdef CONFIG_NUCLEA_PIEZO_ENABLED
+constexpr int kPiezo = CONFIG_NUCLEA_PIEZO_GPIO;
+// GPIO 19/20 are the native USB D-/D+; usable only while USB is not the console.
+static_assert(SafeMicPin(kPiezo) || kPiezo == 19 || kPiezo == 20,
+              "Use an exposed piezo GPIO, not flash/PSRAM/strapping/LED pins");
+static_assert(kPiezo != kMicBclk && kPiezo != kMicWs && kPiezo != kMicSd,
+              "Piezo GPIO conflicts with the microphone");
+static_assert(!IsLcdPin(kPiezo), "Piezo GPIO conflicts with ST7789");
+#ifdef CONFIG_NUCLEA_SPEAKER_ENABLED
+static_assert(kPiezo != kSpeakerBclk && kPiezo != kSpeakerWs && kPiezo != kSpeakerData,
+              "Piezo GPIO conflicts with MAX98357A");
+#endif
+#if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED)
+static_assert(kPiezo != 19 && kPiezo != 20,
+              "Piezo on native USB pins: set the secondary console to None (use the UART port)");
+#endif
+#endif
 }

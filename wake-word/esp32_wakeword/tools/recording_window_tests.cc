@@ -2,11 +2,11 @@
 
 namespace {
 constexpr size_t kRate = 16000;
-constexpr size_t kBase = 5 * kRate;
+constexpr size_t kBase = 3 * kRate;
 constexpr size_t kExtension = 3 * kRate / 2;
 constexpr size_t kMaximum = 12 * kRate;
 
-constexpr bool SilenceStopsAtFiveSeconds() {
+constexpr bool SilenceStopsAtThreeSeconds() {
     size_t count = 6400;  // Existing 400 ms pre-roll belongs to the WAV duration.
     while (count < kBase) {
         const auto step = AdvanceRecording(count, 512, false, 0, kBase, kExtension, kMaximum);
@@ -39,11 +39,11 @@ constexpr bool ContinuousActivityStopsAtTwelveSeconds() {
     return false;
 }
 
-static_assert(SilenceStopsAtFiveSeconds(), "Silence must produce exactly a five-second WAV");
+static_assert(SilenceStopsAtThreeSeconds(), "Silence must produce exactly a three-second WAV");
 static_assert(ActivityLeavesOneAndHalfSeconds(), "Activity must renew the 1.5-second tail");
 static_assert(ContinuousActivityStopsAtTwelveSeconds(), "Recording cannot exceed twelve seconds");
 static_assert(!AdvanceRecording(16000, 512, false, 0, kBase, kExtension, kMaximum).finished,
-              "Early silence cannot stop the five-second base window");
+              "Early silence cannot stop the three-second base window");
 static_assert(AdvanceRecording(kMaximum, 512, true, kMaximum, kBase, kExtension, kMaximum).copied == 0,
               "A full recording must not append past the buffer");
 }  // namespace

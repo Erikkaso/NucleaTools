@@ -30,6 +30,29 @@ PHRASES = (
 )
 
 
+# Close-sounding Portuguese words and names; none is the wakeword itself.
+PHRASES_V2 = (
+    ("nuclear_1", "Nuclear."), ("nuclear_2", "Oi, nuclear."), ("nuclear_3", "A energia nuclear."),
+    ("nucleo_1", "Núcleo."), ("nucleo_2", "Oi, núcleo."), ("nucleo_3", "Boa tarde, núcleo."),
+    ("nucleo_4", "O núcleo da célula."),
+    ("nuclideo", "Nuclídeo."), ("nucleolo", "Nucléolo."), ("nuclearizar", "Nuclearizar."),
+    ("nuca_1", "Nuca."), ("nuca_2", "Dor na nuca."),
+    ("clea_1", "Clea."), ("clea_2", "Oi, Clea."), ("clea_3", "Fale com a Cléa."),
+    ("clea_4", "Bom dia, Cléa."),
+    ("nubia_1", "Núbia."), ("nubia_2", "Oi, Núbia."),
+    ("luz_clara", "Luz clara."), ("nua_clara", "Nua e clara."), ("nunca_mais", "Nunca mais."),
+    ("nula", "Nula."), ("nuvem", "Nuvem."), ("cleo", "Cleo."),
+    ("claudia", "Oi, Cláudia."), ("nicole", "Oi, Nicole."), ("nadia", "Oi, Nadia."),
+)
+# Each corpus writes its own source dir and train-only window dir; v1 stays as generated.
+CORPORA = {
+    "v1": {"phrases": PHRASES, "version": 1, "output": "dataset/synthetic_negatives_v1",
+           "windows": "dataset/background_hard_negative/generated/synthetic_confusers_v1"},
+    "v2": {"phrases": PHRASES_V2, "version": 2, "output": "dataset/synthetic_negatives_v2",
+           "windows": "dataset/background_hard_negative/generated/synthetic_confusers_v2"},
+}
+
+
 def validate_negative(text):
     plain = "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
     if re.search(r"\bnuclea\b", plain):
@@ -98,15 +121,17 @@ def save_manifest(path, manifest):
 async def generate(args):
     import edge_tts
     import importlib.metadata
-    output = args.output.resolve()
-    training = ROOT / "dataset/background_hard_negative/generated/synthetic_confusers_v1"
+    corpus = CORPORA[args.corpus]
+    phrases = corpus["phrases"]
+    output = (args.output or ROOT / corpus["output"]).resolve()
+    training = ROOT / corpus["windows"]
     manifest_path = output / "manifest.json"
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("Install FFmpeg and add it to PATH.")
-    for _, text in PHRASES:
+    for _, text in phrases:
         validate_negative(text)
-    policy = {"version": 1, "seed": 20261025, "voices": list(VOICES), "rates": list(RATES),
-              "phrases": [list(p) for p in PHRASES], "label": 0, "split": "train",
+    policy = {"version": corpus["version"], "seed": 20261025, "voices": list(VOICES), "rates": list(RATES),
+              "phrases": [list(p) for p in phrases], "label": 0, "split": "train",
               "noise": str(args.noise.resolve()), "noise_sha256": digest(args.noise),
               "sample_rate": 16000, "ambient_snr_db": 18, "quiet_gain_db": -9,
               "source_padding_seconds": [.2, .35], "max_windows_per_source": 3,
@@ -132,6 +157,7 @@ async def generate(args):
                 raise RuntimeError(f"Existing audio is missing or changed: {path}")
     noise = read_wav(args.noise)
     semaphore = asyncio.Semaphore(2)
+    total = len(VOICES) * len(phrases) * len(RATES)
 
     def record_file(path):
         return {"file": path.relative_to(ROOT).as_posix(), "sha256": digest(path)}
@@ -175,7 +201,7 @@ async def generate(args):
                     manifest["sources"].append({"id": identity, "voice": voice, "text": text, "rate": rate,
                         "group_id": group_id(voice, phrase), "label": 0, "split": "train",
                         "duration_seconds": len(audio) / 16000, "source": record_file(source), "windows": windows})
-                    print(f"Generated {len(manifest['sources'])}/240: {identity}", flush=True)
+                    print(f"Generated {len(manifest['sources'])}/{total}: {identity}", flush=True)
             except Exception as error:
                 # Do not log service exception URLs or provider handshake tokens.
                 manifest["failures"].append({"id": identity, "error": type(error).__name__})
@@ -184,7 +210,7 @@ async def generate(args):
 
     manifest["failures"] = []
     await asyncio.gather(*(run_job(voice, phrase, text, rate)
-        for voice in VOICES for phrase, text in PHRASES for rate in RATES))
+        for voice in VOICES for phrase, text in phrases for rate in RATES))
     manifest["summary"] = {"sources": len(manifest["sources"]),
                            "training_windows": sum(len(r["windows"]) for r in manifest["sources"]),
                            "failures": len(manifest["failures"])}
@@ -196,11 +222,13 @@ async def generate(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "dataset/synthetic_negatives_v1")
+    parser.add_argument("--corpus", choices=sorted(CORPORA), default="v1",
+                        help="v1: corno/problema/Singapura/irma; v2: phonetic confusers of Nuclea.")
+    parser.add_argument("--output", type=Path, help="Defaults to the corpus' own dataset directory.")
     parser.add_argument("--noise", type=Path, default=ROOT / "dataset/inmp441_v1/ambiente/sessao_001.wav")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
-    if not args.output.resolve().is_relative_to(ROOT / "dataset"):
+    if args.output and not args.output.resolve().is_relative_to(ROOT / "dataset"):
         parser.error("Output must stay inside this project's dataset directory.")
     asyncio.run(generate(args))
 

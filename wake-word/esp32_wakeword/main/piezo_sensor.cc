@@ -19,45 +19,53 @@ constexpr bool kPulldown = true;
 #else
 constexpr bool kPulldown = false;
 #endif
+constexpr int kBurstSamples = 64;  // About 2-3 ms; covers several cycles of the disc's ringing.
 }
 
 esp_err_t PiezoSensor::Start(RobotDisplay* display) {
-    if (unit_) return ESP_OK;
+    if (adc_) return ESP_OK;
     display_ = display;
-    pcnt_unit_config_t unit_config = {};
-    unit_config.low_limit = -1;
-    unit_config.high_limit = 32767;
-    ESP_RETURN_ON_ERROR(pcnt_new_unit(&unit_config, &unit_), kTag, "PCNT unit");
-    // Ignore sub-microsecond glitches; real piezo pulses last much longer.
-    pcnt_glitch_filter_config_t filter = {};
-    filter.max_glitch_ns = 1000;
-    ESP_RETURN_ON_ERROR(pcnt_unit_set_glitch_filter(unit_, &filter), kTag, "PCNT filter");
-    pcnt_chan_config_t channel_config = {};
-    channel_config.edge_gpio_num = DevicePins::kPiezo;
-    channel_config.level_gpio_num = -1;
-    pcnt_channel_handle_t channel = nullptr;
-    ESP_RETURN_ON_ERROR(pcnt_new_channel(unit_, &channel_config, &channel), kTag, "PCNT channel");
-    ESP_RETURN_ON_ERROR(pcnt_channel_set_edge_action(channel, PCNT_CHANNEL_EDGE_ACTION_INCREASE,
-                                                     PCNT_CHANNEL_EDGE_ACTION_HOLD), kTag, "PCNT edge");
-    // PCNT enables the pull-up; a piezo needs a path to GND instead.
+    adc_unit_t unit = ADC_UNIT_1;
+    ESP_RETURN_ON_ERROR(adc_oneshot_io_to_channel(DevicePins::kPiezo, &unit, &channel_), kTag,
+                        "GPIO sem canal ADC");
+    // ADC2 conflicts with Wi-Fi; only ADC1 pins (GPIO 1-10) are usable.
+    if (unit != ADC_UNIT_1) return ESP_ERR_NOT_SUPPORTED;
+    adc_oneshot_unit_init_cfg_t unit_config = {};
+    unit_config.unit_id = unit;
+    ESP_RETURN_ON_ERROR(adc_oneshot_new_unit(&unit_config, &adc_), kTag, "ADC unit");
+    adc_oneshot_chan_cfg_t channel_config = {};
+    channel_config.atten = ADC_ATTEN_DB_12;
+    channel_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+    ESP_RETURN_ON_ERROR(adc_oneshot_config_channel(adc_, channel_, &channel_config), kTag, "ADC canal");
+    // A floating pin picks up the I2S clocks; the internal pull-down shunts that noise
+    // and the ADC still sees a knock, unlike a digital input that needs ~1.4 V.
     gpio_pullup_dis(static_cast<gpio_num_t>(DevicePins::kPiezo));
     if (kPulldown) gpio_pulldown_en(static_cast<gpio_num_t>(DevicePins::kPiezo));
     else gpio_pulldown_dis(static_cast<gpio_num_t>(DevicePins::kPiezo));
-    ESP_RETURN_ON_ERROR(pcnt_unit_enable(unit_), kTag, "PCNT enable");
-    ESP_RETURN_ON_ERROR(pcnt_unit_clear_count(unit_), kTag, "PCNT clear");
-    ESP_RETURN_ON_ERROR(pcnt_unit_start(unit_), kTag, "PCNT start");
     if (xTaskCreatePinnedToCore(Entry, "piezo", 3072, this, 2, nullptr, 0) != pdPASS)
         return ESP_ERR_NO_MEM;
 #ifdef CONFIG_NUCLEA_PIEZO_KNOCK_MODE
-    ESP_LOGI(kTag, "GPIO %d, pull-down interno=%d, modo batidas: %d em %d ms",
-             DevicePins::kPiezo, int(kPulldown),
+    ESP_LOGI(kTag, "GPIO %d (ADC), pull-down=%d, limiar=%d, modo batidas: %d em %d ms",
+             DevicePins::kPiezo, int(kPulldown), CONFIG_NUCLEA_PIEZO_THRESHOLD,
              CONFIG_NUCLEA_PIEZO_KNOCKS, CONFIG_NUCLEA_PIEZO_KNOCK_WINDOW_MS);
 #else
-    ESP_LOGI(kTag, "GPIO %d, pull-down interno=%d, modo chacoalho: minimo %d ms continuos, %d pulsos/100ms",
-             DevicePins::kPiezo, int(kPulldown),
+    ESP_LOGI(kTag, "GPIO %d (ADC), limiar=%d, modo chacoalho: minimo %d ms continuos, %d batidas/100ms",
+             DevicePins::kPiezo, CONFIG_NUCLEA_PIEZO_THRESHOLD,
              CONFIG_NUCLEA_PIEZO_SHAKE_BUCKETS * 100, CONFIG_NUCLEA_PIEZO_MIN_PULSES);
 #endif
     return ESP_OK;
+}
+
+// Peak-to-peak ADC counts over a short burst; DC offset cancels out.
+unsigned PiezoSensor::Amplitude() {
+    int low = 4095, high = 0;
+    for (int i = 0; i < kBurstSamples; ++i) {
+        int raw = 0;
+        if (adc_oneshot_read(adc_, channel_, &raw) != ESP_OK) continue;
+        low = std::min(low, raw);
+        high = std::max(high, raw);
+    }
+    return high > low ? static_cast<unsigned>(high - low) : 0;
 }
 
 void PiezoSensor::Entry(void* context) { static_cast<PiezoSensor*>(context)->Run(); }
@@ -71,13 +79,14 @@ void PiezoSensor::Run() {
     unsigned second_pulses = 0, second_strong = 0, second_peak = 0;
     unsigned total_pulses = 0, quiet_seconds = 0;
     int64_t report_at = esp_timer_get_time() / 1000 + 1000;
+    // The first reads after power-up are garbage and would count as a knock.
+    const int64_t warm_until = esp_timer_get_time() / 1000 + 1500;
     TickType_t wake = xTaskGetTickCount();
     while (true) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kSampleMs));
-        int count = 0;
-        if (pcnt_unit_get_count(unit_, &count) == ESP_OK && count > 0) pcnt_unit_clear_count(unit_);
-        else count = 0;
+        const int amplitude = static_cast<int>(Amplitude());
         const int64_t now = esp_timer_get_time() / 1000;
+        const int count = amplitude >= CONFIG_NUCLEA_PIEZO_THRESHOLD && now >= warm_until ? 1 : 0;
 #ifdef CONFIG_NUCLEA_PIEZO_KNOCK_MODE
         const unsigned before = knocks.Knocks();
         const bool strong = knocks.Observe(count > 0, now);
@@ -96,18 +105,18 @@ void PiezoSensor::Run() {
         }
 #endif
         second_pulses += count;
-        second_peak = std::max(second_peak, static_cast<unsigned>(count));
+        second_peak = std::max(second_peak, static_cast<unsigned>(amplitude));
         total_pulses += count;
         second_strong += strong;
         if (now >= report_at) {
             // Only report activity, so a quiet sensor does not flood the monitor.
             if (second_pulses) {
-                ESP_LOGI(kTag, "pulsos=%u pico=%u/%dms forte=%u/%u amostras", second_pulses, second_peak,
-                         kSampleMs, second_strong, unsigned(1000 / kSampleMs));
+                ESP_LOGI(kTag, "amostras acima do limiar=%u amplitude max=%u (limiar %d) forte=%u", second_pulses,
+                         second_peak, CONFIG_NUCLEA_PIEZO_THRESHOLD, second_strong);
                 quiet_seconds = 0;
             } else if (++quiet_seconds % 5 == 0) {
-                ESP_LOGI(kTag, "ativo; sem pulsos ha %us (total=%u, nivel do pino=%d)",
-                         quiet_seconds, total_pulses, gpio_get_level(static_cast<gpio_num_t>(DevicePins::kPiezo)));
+                ESP_LOGI(kTag, "ativo; sem batidas ha %us (total=%u, amplitude max no periodo=%u)",
+                         quiet_seconds, total_pulses, second_peak);
             }
             second_pulses = second_strong = second_peak = 0;
             report_at = now + 1000;

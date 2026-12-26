@@ -12,3 +12,7 @@ venv
 .vscode
 
 .env
+
+# graphify output
+graphify-out/
+CLAUDE.md

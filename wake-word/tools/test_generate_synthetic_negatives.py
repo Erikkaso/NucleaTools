@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from generate_synthetic_negatives import PHRASES, VOICES, RATES, validate_negative, choose_windows, variants, group_id
+from generate_synthetic_negatives import (CORPORA, PHRASES, PHRASES_V2, VOICES, RATES, validate_negative,
+                                          choose_windows, variants, group_id)
 
 
 def test_plan_has_requested_words_and_multiple_voices_and_patterns():
@@ -41,3 +42,16 @@ def test_variants_preserve_length_and_do_not_clip():
 
 def test_rates_and_augmentations_share_the_same_training_group():
     assert group_id("voice", "problema") == "synthetic:voice:problema"
+
+
+def test_phonetic_corpus_is_negative_distinct_and_separate_from_v1():
+    keys = [key for key, _ in PHRASES_V2]
+    assert len(keys) == len(set(keys)) and not set(keys) & {key for key, _ in PHRASES}
+    for _, text in PHRASES_V2:
+        validate_negative(text)
+    plain = " ".join(text.lower() for _, text in PHRASES_V2)
+    for word in ("nuclear", "núcleo", "nuca", "cléa", "núbia", "luz clara"):
+        assert word in plain
+    assert CORPORA["v1"]["phrases"] is PHRASES and CORPORA["v2"]["phrases"] is PHRASES_V2
+    assert CORPORA["v1"]["windows"] != CORPORA["v2"]["windows"]
+    assert CORPORA["v1"]["output"] != CORPORA["v2"]["output"]

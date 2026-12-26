@@ -21,6 +21,7 @@ import tensorflow as tf
 
 import train_final_hardneg as baseline
 from hard_negative_mining import validate_mined_manifest
+from partial_word import partial_word_variants
 from training_config import training_config
 from reviewed_split import enrich_capture_times, eric_split_plan
 from train_noise_robust_v1 import mfcc_from_audio
@@ -35,6 +36,9 @@ from multispeaker_data import (
 ROOT = Path(__file__).resolve().parents[1]
 SPLITS = ('train', 'validation', 'test')
 SEED = 20261015
+# Targeted confusers get a fixed share of the negative weight, on top of the usual mix.
+CONFUSER_KINDS = ('synthetic_confuser', 'partial_word')
+CONFUSER_SHARE = .12
 
 
 def load_audio(path: Path) -> np.ndarray:
@@ -54,7 +58,8 @@ def feature(audio: np.ndarray) -> np.ndarray:
 def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: bool = False,
             mined_negative_dir: Path | None = None, seed: int = SEED,
             excluded_speakers: tuple[str, ...] = (), reviewed_clean_only: bool = False,
-            eric_random_split: bool = False) -> tuple[dict, dict]:
+            eric_random_split: bool = False, partial_word_negatives: bool = False,
+            synthetic_confusers: bool = True) -> tuple[dict, dict]:
     rng = np.random.default_rng(seed)
     rows = []
     rejected = []
@@ -169,7 +174,12 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
             audio = load_audio(path)
             if len(audio) != 16000:
                 continue
-            add(audio, 0, kind, kind + ':legacy', 'train', str(path.relative_to(ROOT)))
+            # Phonetic TTS confusers get their own weight; they are speech, not room noise.
+            is_confuser = any(part.startswith('synthetic_confusers') for part in path.parts)
+            if is_confuser and not synthetic_confusers:
+                continue
+            row_kind = 'synthetic_confuser' if is_confuser else kind
+            add(audio, 0, row_kind, row_kind + ':legacy', 'train', str(path.relative_to(ROOT)))
             if kind == 'noise' and np.sqrt(np.mean(audio**2)) > .0001:
                 noise_pool.append(audio)
 
@@ -262,7 +272,7 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
                    if row['split'] == 'train' and row['label'] and row['variant'] == 'clean'
                    and row['speaker'] != 'synthetic']
     for row, audio in clean_train:
-        for version in range(3):
+        for version in range(NOISE_VERSIONS):
             mixed = safe_shift(audio, int(rng.integers(-1280, 1281)))
             mixed = mixed * 10**(rng.uniform(-12, 3) / 20)
             if noise_pool and version:
@@ -271,7 +281,7 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
                 noise -= noise.mean()
                 signal_rms = float(np.sqrt(np.mean(mixed**2)))
                 noise_rms = float(np.sqrt(np.mean(noise**2)))
-                snr = float(rng.uniform(8, 25))
+                snr = float(rng.uniform(*SNR_RANGE))
                 mixed = mixed + noise * (signal_rms / max(noise_rms, 1e-8)) * 10**(-snr / 20)
             peak = float(np.max(np.abs(mixed)))
             mixed = mixed * min(1., .98 / max(peak, 1e-8))
@@ -290,6 +300,28 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
                               parent_sha256=row['sha256'], sha256=hashlib.sha256(pcm.tobytes()).hexdigest())
             data['train'].append((feature(mixed), record))
             all_rows.append(record)
+
+    # Fragments of the word ('Nu', '...clea') are negatives: only the whole word may wake.
+    partial_count = 0
+    if partial_word_negatives:
+        partial_rng = np.random.default_rng(seed + 200)
+        (output / 'partial_word').mkdir(exist_ok=True)
+        for row, audio in clean_train:
+            identity = hashlib.sha256(row['file'].encode()).hexdigest()[:16]
+            for name, fragment in partial_word_variants(audio, partial_rng).items():
+                pcm = np.clip(np.rint(fragment * 32768), -32768, 32767).astype('<i2')
+                destination = output / 'partial_word' / f'{row["speaker"]}_{identity}_{name}.wav'
+                if destination.exists():
+                    raise RuntimeError('Refusing to overwrite a fresh partial-word negative.')
+                sf.write(destination, pcm.astype(np.float32) / 32768, 16000, subtype='PCM_16')
+                record = {**row, 'label': 0, 'speaker': 'partial_word', 'variant': f'partial_{name}',
+                          'weight': 1., 'file': str(destination.relative_to(ROOT)),
+                          'parent_file': row['file'], 'parent_sha256': row['sha256'],
+                          'sha256': hashlib.sha256(pcm.tobytes()).hexdigest()}
+                data['train'].append((feature(pcm.astype(np.float32) / 32768), record))
+                all_rows.append(record)
+                partial_count += 1
+        print(f'Partial-word negatives: {partial_count}', flush=True)
 
     # Reviewed same-room negatives counter background cues correlated with positives.
     for row, audio in originals:
@@ -335,6 +367,10 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
              'eric_split_limitation': ('Random overlapping-window components, stratified by source, approximately 80/10/10; same voice and sessions in all splits, NOT unseen-session recall.'
                                        if eric_random_split else None),
              'mined_negative_corpus': mining_info,
+             'partial_word_negatives': {'enabled': partial_word_negatives, 'count': partial_count,
+                                        'policy': 'head/tail/middle fragments of 25-55% of the voiced word, from train-split clean positives only; label 0.'},
+             'synthetic_confusers': synthetic_confusers,
+             'synthetic_confuser_files': sum(1 for r in all_rows if r['speaker'] == 'synthetic_confuser'),
              'positive_phrase_policy': 'Greetings such as oi Nuclea remain positive; no phrase-text exclusion or conversion to negative.',
              'negative_review_confirmation': 'User explicitly approved negative_silence on 2026-10-15' if include_reviewed_negatives else None,
              'rejected': rejected, 'counts': {s: dict(Counter(r['speaker'] for r in manifest[s])) for s in SPLITS},
@@ -393,13 +429,16 @@ def weights_for(rows: list[dict]) -> np.ndarray:
         else:
             # Speech is more confusable than many near-identical quiet variants.
             speech_kinds = negative_kinds & {'speech', 'dialogue'}
+            confuser_kinds = negative_kinds & set(CONFUSER_KINDS)
             has_mined = 'mined_hard_negative' in negative_kinds
             if row['speaker'] == 'mined_hard_negative':
                 target = .3
+            elif row['speaker'] in confuser_kinds:
+                target = CONFUSER_SHARE
             elif row['speaker'] in speech_kinds:
                 target = (.4 if has_mined else .6) / max(1, len(speech_kinds))
             else:
-                target = (.3 if has_mined else .4) / max(1, len(negative_kinds) - len(speech_kinds) - int(has_mined))
+                target = (.3 if has_mined else .4) / max(1, len(negative_kinds) - len(speech_kinds) - len(confuser_kinds) - int(has_mined))
             weights.append(row['weight'] * target / totals[(row['label'], row['speaker'])])
     values = np.array(weights, dtype=np.float32)
     return values / values.mean()
@@ -459,8 +498,13 @@ def predict_int8(interpreter, x):
     return np.array(scores)
 
 
+NOISE_VERSIONS, SNR_RANGE = 3, (8, 25)
+
 def main():
+    global NOISE_VERSIONS, SNR_RANGE
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--noise-versions', type=int, default=3, help='Train-only variants per clean positive; all but the first mix room/dialogue noise.')
+    parser.add_argument('--snr-range', type=float, nargs=2, default=(8, 25), metavar=('LOW', 'HIGH'))
     parser.add_argument('--output', type=Path, default=ROOT / 'output/output_multispeaker_v3')
     parser.add_argument('--epochs', type=int, default=65)
     parser.add_argument('--prepare-only', action='store_true')
@@ -471,7 +515,14 @@ def main():
     parser.add_argument('--include-reviewed-negatives', action='store_true',
                         help='Include manually approved negative_silence and negative folders.')
     parser.add_argument('--mined-negative-dir', type=Path)
+    parser.add_argument('--partial-word-negatives', action='store_true',
+                        help='Add head/tail/middle fragments of train-split positives as negatives.')
+    parser.add_argument('--no-synthetic-confusers', action='store_true',
+                        help='Skip dataset/**/synthetic_confusers*; reproduces the v7 negative mix.')
     parser.add_argument('--seed', type=int)
+    parser.add_argument('--hyperparameter-seed', type=int,
+                        help='Sample --randomize values from this seed while --seed drives split, '
+                             'augmentation and initialization (repeat a recipe across seeds).')
     parser.add_argument('--randomize', action='store_true',
                         help='Sample learning rate, dropout and batch size; record the seed and values.')
     parser.add_argument('--exclude-speaker', action='append', default=[],
@@ -481,6 +532,7 @@ def main():
     parser.add_argument('--eric-random-split', action='store_true',
                         help='Stratify Eric utterance groups randomly across train/validation/test, keeping overlaps together.')
     args = parser.parse_args()
+    NOISE_VERSIONS, SNR_RANGE = args.noise_versions, tuple(args.snr_range)
     os.chdir(ROOT)
     output = args.output.resolve()
     excluded_speakers = tuple(sorted({normalize_speaker(name) for name in args.exclude_speaker}))
@@ -492,7 +544,10 @@ def main():
         seed = cached.get('seed', SEED)
     if seed is None:
         seed = secrets.randbits(31) if args.randomize else SEED
-    config = training_config(seed, args.randomize)
+    config = training_config(seed if args.hyperparameter_seed is None else args.hyperparameter_seed,
+                             args.randomize)
+    if args.hyperparameter_seed is not None:
+        config.update(seed=seed, hyperparameter_seed=args.hyperparameter_seed)
     if args.randomize and args.architecture != 'temporal':
         parser.error('--randomize requires the temporal architecture.')
     print('Training configuration: ' + json.dumps(config), flush=True)
@@ -515,6 +570,10 @@ def main():
             raise RuntimeError('Cached features do not match --include-reviewed-negatives.')
         if set(audit.get('test_only_speakers', [])) != TEST_ONLY_SPEAKERS - set(excluded_speakers):
             raise RuntimeError('Cached features do not honor the test-only speaker policy; prepare a new output.')
+        if bool((audit.get('partial_word_negatives') or {}).get('enabled')) != args.partial_word_negatives:
+            raise RuntimeError('Cached features do not match --partial-word-negatives; prepare a new output.')
+        if audit.get('synthetic_confusers', True) == args.no_synthetic_confusers:
+            raise RuntimeError('Cached features do not match --no-synthetic-confusers; prepare a new output.')
         mined = audit.get('mined_negative_corpus')
         if bool(mined) != bool(args.mined_negative_dir):
             raise RuntimeError('Cached features do not match the mined negative corpus.')
@@ -526,7 +585,8 @@ def main():
             raise RuntimeError('Output already prepared; use --reuse-features or a new --output.')
         arrays, manifest = prepare(output, args.final_fit, args.include_reviewed_negatives,
                                    args.mined_negative_dir, seed, excluded_speakers,
-                                   args.reviewed_clean_only, args.eric_random_split)
+                                   args.reviewed_clean_only, args.eric_random_split,
+                                   args.partial_word_negatives, not args.no_synthetic_confusers)
     if not args.final_fit and (not np.any(arrays['y_validation'] == 1) or not np.any(arrays['y_validation'] == 0)):
         raise RuntimeError('Development validation requires both positive and negative samples.')
     if args.prepare_only:
