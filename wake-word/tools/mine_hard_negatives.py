@@ -20,7 +20,7 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--confirmed-negative-sources', action='store_true')
     parser.add_argument('--max-hard-per-source', type=int, default=240)
-    parser.add_argument('--source-dir', type=Path, default=ROOT / 'dataset/background_test2')
+    parser.add_argument('--source-dir', type=Path, default=ROOT / 'dataset/background_test/v2')
     args = parser.parse_args()
     if not args.confirmed_negative_sources:
         parser.error('Use only a corpus already labeled as not containing the wakeword.')

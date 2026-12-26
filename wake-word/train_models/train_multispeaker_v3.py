@@ -135,7 +135,7 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
 
     # This legacy conversation was already used for mined training negatives.
     # The separate background_test2 conversation remains diagnostic-only.
-    dialogue_path = ROOT / 'dataset/background_test/conversa.mp3'
+    dialogue_path = ROOT / 'dataset/background_test/v1/conversa.mp3'
     if dialogue_path.exists():
         dialogue = load_audio(dialogue_path)
         for offset in range(0, len(dialogue)-15999, 32000):
@@ -150,7 +150,7 @@ def prepare(output: Path, final_fit: bool = False, include_reviewed_negatives: b
     # alternate encodings of background_test2 evaluation recordings.
     for filename, kind in [('ambiente.wav', 'scene'), ('musica.wav', 'scene'),
                            ('negative.wav', 'dialogue')]:
-        path = ROOT / 'dataset/background_test' / filename
+        path = ROOT / 'dataset/background_test/v1' / filename
         if not path.exists():
             continue
         audio = load_audio(path)

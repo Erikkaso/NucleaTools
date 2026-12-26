@@ -1,12 +1,13 @@
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
 
 # ESP-IDF regeneration output
-esp32_wakeword/build/
-esp32_wakeword/managed_components/
-esp32_wakeword/sdkconfig.old
+wake-word/esp32_wakeword/build/
 wake-word/esp32_wakeword/build-speaker/
+wake-word/esp32_wakeword/managed_components/
+wake-word/esp32_wakeword/sdkconfig.old
 
 venv
 .vscode
@@ -16,3 +17,16 @@ venv
 # graphify output
 graphify-out/
 CLAUDE.md
+
+# Experimentos de treino locais (nao promovidos ao firmware)
+wake-word/dataset/mined_hard_negative_v9/
+wake-word/dataset/mined_hard_negative_v9_merged/
+wake-word/dataset/mined_hard_negative_v10/
+wake-word/dataset/mined_hard_negative_v10_merged/
+wake-word/dataset/mining_sources_v9/
+wake-word/dataset/synthetic_negatives_v2/
+wake-word/dataset/background_hard_negative/generated/synthetic_confusers_v2/
+wake-word/output/output_multispeaker_v8_*/
+wake-word/output/output_multispeaker_v9_*/
+wake-word/output/output_multispeaker_v10*/
+wake-word/esp32_wakeword/build

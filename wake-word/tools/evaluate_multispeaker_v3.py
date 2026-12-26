@@ -62,8 +62,8 @@ def main():
         calibration = select_threshold(values[labels == 1], values[labels == 0], values[quiet])
         baseline_threshold = calibration['threshold']
         baseline_original_threshold = json.loads((args.baseline.parent / 'results.json').read_text(encoding='utf-8'))['calibration']['threshold']
-    sources = sorted((ROOT / 'dataset/background_test2').glob('*'))
-    sources += [ROOT / 'dataset/background_test/silencioabsoluto.wav']
+    sources = sorted((ROOT / 'dataset/background_test/v2').glob('*'))
+    sources += [ROOT / 'dataset/background_test/v1/silencioabsoluto.wav']
     result = {'threshold': threshold, 'high_threshold': high, 'streams': {},
               'limitations': ['Diagnostic recordings may have been inspected in earlier model development.',
                               'Only sampled sections are evaluated, not the entire file.',

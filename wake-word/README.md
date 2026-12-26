@@ -34,11 +34,12 @@ SHA-256 do TFLite ativo:
 ```text
 dataset/             Audios positivos, negativos e hard negatives
 train_models/        Treinamento e avaliacao
-tools/               Preparacao do dataset e replay continuo
-output/              Artefatos do modelo atual
+tools/               Preparacao do dataset, replay continuo e conversao INT8
+output/              Artefatos do modelo atual (v7 e referencias)
+docs/treino/         Relatorios de cada rodada de treino
 esp32_wakeword/      Firmware ESP-IDF ativo
 dataset/voz/         Gravacoes-fonte preservadas
-convert_int8.py      Conversao e avaliacao FULL INT8
+tools/convert_int8.py  Conversao e avaliacao FULL INT8 (pipeline legado)
 ```
 
 ## Ambiente Python
@@ -200,11 +201,11 @@ recall de Eric/Gabriel e a regra de fala curta antes de promover.
 
 O v7 e o modelo atualmente embutido no firmware. Os candidatos treinados ainda
 apresentam falsos acionamentos em ruido/conversas. Veja o
-[resultado v7 com recortes revisados](output/RESULTADO_TREINO_V7.md), o
-[resultado v6 com parametros sorteados](output/RESULTADO_TREINO_V6.md), o
-[resultado v5 com mineracao de negativos](output/RESULTADO_TREINO_V5.md),
-o [resultado v4 com negativos revisados](output/RESULTADO_TREINO_V4.md)
-ou o [historico v3](output/RESULTADO_TREINO_V3.md) antes de substituir o modelo.
+[resultado v7 com recortes revisados](docs/treino/RESULTADO_TREINO_V7.md), o
+[resultado v6 com parametros sorteados](docs/treino/RESULTADO_TREINO_V6.md), o
+[resultado v5 com mineracao de negativos](docs/treino/RESULTADO_TREINO_V5.md),
+o [resultado v4 com negativos revisados](docs/treino/RESULTADO_TREINO_V4.md)
+ou o [historico v3](docs/treino/RESULTADO_TREINO_V3.md) antes de substituir o modelo.
 
 O pipeline novo descobre automaticamente os locutores em `dataset/real/`,
 usando `clean/`, `augmented/` e `metadata.csv`. O peso dos positivos e
@@ -246,11 +247,11 @@ A rede temporal preserva o contrato MFCC `1 x 13 x 49 x 1` e saida
 `[negativo, Nuclea]`. Usa convolucoes separaveis com contexto temporal maior.
 As augmentations adicionais preservam a palavra inteira, variam ganho e
 misturam ruido entre 8 e 25 dB de SNR, somente no treino. Um quarto das
-misturas usa trechos da conversa legada `background_test/conversa.mp3`,
+misturas usa trechos da conversa legada `background_test/v1/conversa.mp3`,
 que tambem fornece negativos de dialogo. Sem `--mined-negative-dir`,
-`background_test2` nao entra no treinamento. Na rodada v5 descrita abaixo,
+`background_test/v2` nao entra no treinamento. Na rodada v5 descrita abaixo,
 somente o bloco de treino desse corpus fornece negativos e misturas.
-As gravacoes legadas `background_test/ambiente.wav`,
+As gravacoes legadas `background_test/v1/ambiente.wav`,
 `musica.wav` e `negative.wav` tambem entram como negativos, em janelas
 de um segundo a cada dois segundos; ambiente/musica podem compor as
 misturas positivas. O peso dos positivos e equilibrado por voz e gravacao.
@@ -297,9 +298,9 @@ python -m unittest discover -s train_models -p test_multispeaker_data.py
 ### Mineracao de negativos v5
 
 **Candidato nao aprovado para substituir o modelo ativo.** Veja as metricas e
-limitacoes no [relatorio v5](output/RESULTADO_TREINO_V5.md).
+limitacoes no [relatorio v5](docs/treino/RESULTADO_TREINO_V5.md).
 
-O minerador separa cada gravacao de `background_test2` em blocos cronologicos
+O minerador separa cada gravacao de `background_test/v2` em blocos cronologicos
 60/20/20, com margem de dois segundos no inicio dos blocos de validacao e teste.
 Somente o primeiro bloco e pontuado pelo modelo-base para selecionar janelas
 dificeis. Validacao e teste usam cobertura uniforme, sem selecao por score.
@@ -366,7 +367,7 @@ garantida entre versoes/plataformas e kernels TensorFlow. O cache de features
 valida a seed e os locutores excluidos antes de permitir reutilizacao.
 
 Na limpeza de 2026-10-19 foram removidos experimentos v3 descartados, a rodada
-v5 invalidada e caches `features.npz` antigos. `output/cleanup_v6.json` registra
+v5 invalidada e caches `features.npz` antigos. `docs/treino/cleanup_v6.json` registra
 os caminhos e tamanhos. Relatorios historicos e modelos de comparacao foram
 mantidos. Recalibrar ou retreinar uma rodada cujo cache foi apagado exige
 preparar os dados novamente em uma nova pasta; nao use `--reuse-features` nela.
@@ -431,7 +432,7 @@ O treinador multispeaker exporta seu proprio `nuclea_int8.tflite`. O exemplo
 abaixo e do pipeline legado v2g, nao do modelo atualmente promovido.
 
 ```powershell
-python convert_int8.py `
+python tools/convert_int8.py `
   --model output\output_noise_robust_v2g_replay_hardneg\nuclea_final.keras `
   --validation-csv output\output_noise_robust_v2g_replay_hardneg\validation_scores.csv `
   --results-json output\output_noise_robust_v2g_replay_hardneg\results_final.json `

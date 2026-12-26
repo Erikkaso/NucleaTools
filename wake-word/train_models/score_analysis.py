@@ -185,19 +185,19 @@ def analyze_model(
         },
         "external_conversation": {
             "kind": "long_audio",
-            "path": Path("dataset/background_test2/conversanew.mp3"),
+            "path": Path("dataset/background_test/v2/conversanew.mp3"),
         },
         "external_music": {
             "kind": "long_audio",
-            "path": Path("dataset/background_test2/musicanew.wav"),
+            "path": Path("dataset/background_test/v2/musicanew.wav"),
         },
         "external_ambient": {
             "kind": "long_audio",
-            "path": Path("dataset/background_test2/ambientenew.wav"),
+            "path": Path("dataset/background_test/v2/ambientenew.wav"),
         },
         "external_calm": {
             "kind": "long_audio",
-            "path": Path("dataset/background_test2/calmonew.wav"),
+            "path": Path("dataset/background_test/v2/calmonew.wav"),
         },
     }
 
